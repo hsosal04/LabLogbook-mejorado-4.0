@@ -1,15 +1,34 @@
+
 from datetime import timedelta
 from pathlib import Path
 import os
+
 import dj_database_url
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
+# =========================================================
+# CONFIGURACIÓN GENERAL
+# =========================================================
+
 SECRET_KEY = os.getenv('SECRET_KEY', 'unsafe-secret-key')
+
 DEBUG = os.getenv('DEBUG', 'True').lower() == 'true'
-ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if host.strip()]
+
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv(
+        'ALLOWED_HOSTS',
+        '127.0.0.1,localhost'
+    ).split(',')
+    if host.strip()
+]
+
+# =========================================================
+# APLICACIONES
+# =========================================================
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -18,9 +37,11 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+
     'corsheaders',
     'rest_framework',
     'rest_framework_simplejwt',
+
     'apps.common',
     'apps.accounts',
     'apps.labs',
@@ -28,6 +49,10 @@ INSTALLED_APPS = [
     'apps.activities',
     'apps.reports',
 ]
+
+# =========================================================
+# MIDDLEWARE
+# =========================================================
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
@@ -41,7 +66,18 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# =========================================================
+# URLS Y SERVIDORES
+# =========================================================
+
 ROOT_URLCONF = 'config.urls'
+
+WSGI_APPLICATION = 'config.wsgi.application'
+ASGI_APPLICATION = 'config.asgi.application'
+
+# =========================================================
+# PLANTILLAS
+# =========================================================
 
 TEMPLATES = [
     {
@@ -58,8 +94,9 @@ TEMPLATES = [
     }
 ]
 
-WSGI_APPLICATION = 'config.wsgi.application'
-ASGI_APPLICATION = 'config.asgi.application'
+# =========================================================
+# BASE DE DATOS
+# =========================================================
 
 DATABASES = {
     'default': dj_database_url.config(
@@ -68,22 +105,31 @@ DATABASES = {
     )
 }
 
+# =========================================================
+# AUTENTICACIÓN
+# =========================================================
+
+AUTH_USER_MODEL = 'accounts.User'
+
 AUTH_PASSWORD_VALIDATORS = [
-    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},
-    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+    {
+        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 8}
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'
+    },
 ]
 
-LANGUAGE_CODE = 'es-mx'
-TIME_ZONE = 'America/Mexico_City'
-USE_I18N = True
-USE_TZ = True
-
-STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-AUTH_USER_MODEL = 'accounts.User'
+# =========================================================
+# DJANGO REST FRAMEWORK
+# =========================================================
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -96,22 +142,96 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 10,
 }
 
+# =========================================================
+# JWT
+# =========================================================
+
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=int(os.getenv('ACCESS_TOKEN_MINUTES', '60'))),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.getenv('REFRESH_TOKEN_DAYS', '7'))),
+    'ACCESS_TOKEN_LIFETIME': timedelta(
+        minutes=int(os.getenv('ACCESS_TOKEN_MINUTES', '60'))
+    ),
+    'REFRESH_TOKEN_LIFETIME': timedelta(
+        days=int(os.getenv('REFRESH_TOKEN_DAYS', '7'))
+    ),
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if origin.strip()]
+# =========================================================
+# CORS - ANGULAR LOCAL
+# =========================================================
 
-USE_FIRESTORE = os.getenv('USE_FIRESTORE', 'False').lower() == 'true'
-FIREBASE_CREDENTIALS_PATH = os.getenv('FIREBASE_CREDENTIALS_PATH', '')
+_cors_origins = os.getenv('CORS_ALLOWED_ORIGINS', '').strip()
 
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@lablogbook.local')
+CORS_ALLOWED_ORIGINS = (
+    [
+        origin.strip()
+        for origin in _cors_origins.split(',')
+        if origin.strip()
+    ]
+    if _cors_origins
+    else [
+        'http://localhost:4200',
+        'http://127.0.0.1:4200',
+    ]
+)
+
+CORS_ALLOW_CREDENTIALS = True
+
+# =========================================================
+# FIREBASE
+# =========================================================
+
+USE_FIRESTORE = (
+    os.getenv('USE_FIRESTORE', 'False').lower() == 'true'
+)
+
+FIREBASE_CREDENTIALS_PATH = os.getenv(
+    'FIREBASE_CREDENTIALS_PATH',
+    ''
+)
+
+# =========================================================
+# CORREO ELECTRÓNICO
+# =========================================================
+
+EMAIL_BACKEND = os.getenv(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.console.EmailBackend'
+)
+
+DEFAULT_FROM_EMAIL = os.getenv(
+    'DEFAULT_FROM_EMAIL',
+    'noreply@lablogbook.local'
+)
+
+# =========================================================
+# IDIOMA Y ZONA HORARIA
+# =========================================================
+
+LANGUAGE_CODE = 'es-mx'
+
+TIME_ZONE = 'America/Mexico_City'
+
+USE_I18N = True
+USE_TZ = True
+
+# =========================================================
+# ARCHIVOS ESTÁTICOS
+# =========================================================
+
+STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# =========================================================
+# SEGURIDAD
+# =========================================================
 
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
 X_FRAME_OPTIONS = 'DENY'
+
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = False
