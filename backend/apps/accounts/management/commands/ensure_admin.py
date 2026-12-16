@@ -1,43 +1,76 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from apps.accounts.models import User
 
 
 class Command(BaseCommand):
-    help = 'Crea o actualiza la cuenta administradora principal de LabLogbook.'
+    help = "Crea o actualiza la cuenta administradora principal de LabLogbook."
 
     def add_arguments(self, parser):
-        parser.add_argument('--username', default='202058364')
-        parser.add_argument('--password', default='yoga0401')
-        parser.add_argument('--email', default='admin@lablogbook.edu')
-        parser.add_argument('--student-code', default='202058364')
+        parser.add_argument(
+            "--username",
+            default="202058364",
+            help="Nombre de usuario del administrador."
+        )
+        parser.add_argument(
+            "--password",
+            required=True,
+            help="Contraseña nueva para la cuenta administradora."
+        )
+        parser.add_argument(
+            "--email",
+            default="admin@lablogbook.edu",
+            help="Correo electrónico del administrador."
+        )
+        parser.add_argument(
+            "--enrollment",
+            default="202058364",
+            help="Matrícula del administrador."
+        )
 
     def handle(self, *args, **options):
-        username = options['username']
-        password = options['password']
-        email = options['email']
-        student_code = options['student_code']
+        username = options["username"].strip()
+        password = options["password"]
+        email = options["email"].strip()
+        enrollment = options["enrollment"].strip()
 
-        user, _ = User.objects.get_or_create(
+        if not username or not password or not email:
+            raise CommandError(
+                "El usuario, la contraseña y el correo son obligatorios."
+            )
+
+        user, created = User.objects.get_or_create(
             username=username,
             defaults={
-                'email': email,
-                'institutional_email': email,
-                'student_code': student_code,
-                'first_name': 'Administrador',
-                'last_name': 'LabLogbook',
-                'department': 'FCC',
-                'role': User.Role.ADMIN,
-                'status': User.Status.ACTIVE,
+                "email": email,
+                "enrollment": enrollment or None,
+                "first_name": "Administrador",
+                "last_name": "LabLogbook",
+                "role": User.Role.ADMIN,
+                "is_active": True,
             },
         )
+
         user.email = email
-        user.institutional_email = email
-        user.student_code = student_code
+        user.enrollment = enrollment or None
+        user.first_name = "Administrador"
+        user.last_name = "LabLogbook"
         user.role = User.Role.ADMIN
-        user.status = User.Status.ACTIVE
+        user.is_active = True
         user.is_staff = True
         user.is_superuser = True
-        user.is_active = True
         user.set_password(password)
+
         user.save()
-        self.stdout.write(self.style.SUCCESS(f'Administrador listo: usuario={username}, contraseña={password}'))
+
+        if created:
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Cuenta administradora creada: {username}"
+                )
+            )
+        else:
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Cuenta administradora actualizada: {username}"
+                )
+            )
