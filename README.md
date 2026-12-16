@@ -21,12 +21,6 @@ El sistema fue organizado para que **coincida con la redacción de la tesis** y 
 - **Persistencia prevista a futuro:** MySQL en un escenario de producción
 - **Integración opcional preparada:** adaptador base para Firestore/Firebase, no activo en esta versión local
 
-## Despliegue
-
-- Frontend: https://lablogbook-six.vercel.app
-- Backend: https://lablogbook-backend.onrender.com
-- Base de datos en producción: Postgres en Render
-- Base de datos local: SQLite
 
 ## Roles contemplados
 
