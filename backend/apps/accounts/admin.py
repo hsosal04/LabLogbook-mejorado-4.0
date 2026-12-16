@@ -1,17 +1,62 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+
 from .models import User
 
 
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin):
-    list_display = ('id', 'username', 'visible_institutional_email', 'role', 'status', 'is_staff')
-    list_filter = ('role', 'status', 'is_staff')
-    search_fields = ('username', 'institutional_email', 'student_code', 'email')
-    fieldsets = DjangoUserAdmin.fieldsets + (
-        ('LabLogbook', {'fields': ('institutional_email', 'alternate_email', 'student_code', 'department', 'role', 'status', 'photo_url')}),
+
+    list_display = (
+        "id",
+        "username",
+        "email",
+        "alternate_email",
+        "enrollment",
+        "role",
+        "is_active",
+        "is_staff",
     )
 
-    @admin.display(description='Institutional email')
-    def visible_institutional_email(self, obj: User):
-        return obj.institutional_email
+    list_filter = (
+        "role",
+        "is_active",
+        "is_staff",
+    )
+
+    search_fields = (
+        "username",
+        "first_name",
+        "last_name",
+        "email",
+        "alternate_email",
+        "enrollment",
+    )
+
+    ordering = ("id",)
+
+    fieldsets = DjangoUserAdmin.fieldsets + (
+        (
+            "LabLogbook",
+            {
+                "fields": (
+                    "role",
+                    "alternate_email",
+                    "enrollment",
+                )
+            },
+        ),
+    )
+
+    add_fieldsets = DjangoUserAdmin.add_fieldsets + (
+        (
+            "LabLogbook",
+            {
+                "fields": (
+                    "role",
+                    "alternate_email",
+                    "enrollment",
+                )
+            },
+        ),
+    )

@@ -1,4 +1,3 @@
-
 from django.contrib.auth import password_validation
 from django.contrib.auth.tokens import default_token_generator
 from django.db.models import Q
@@ -15,39 +14,19 @@ from .models import User
 # UTILIDADES
 # =========================================================
 
-def get_user_model_fields():
-    """Obtiene los campos concretos disponibles en User."""
-    return {
-        field.name
-        for field in User._meta.concrete_fields
-    }
-
-
 def find_user_by_identifier(identifier):
     """Busca una cuenta por usuario, matrícula o correo."""
-    identifier = (identifier or '').strip()
+    identifier = (identifier or "").strip()
 
     if not identifier:
         return None
 
-    available_fields = get_user_model_fields()
-
-    lookup_fields = [
-        'username',
-        'student_code',
-        'institutional_email',
-        'alternate_email',
-        'email',
-    ]
-
-    query = Q()
-
-    for field in lookup_fields:
-        if field in available_fields:
-            query |= Q(**{f'{field}__iexact': identifier})
-
-    if not query:
-        return None
+    query = (
+        Q(username__iexact=identifier)
+        | Q(enrollment__iexact=identifier)
+        | Q(email__iexact=identifier)
+        | Q(alternate_email__iexact=identifier)
+    )
 
     matches = User.objects.filter(query).distinct()
 
@@ -62,25 +41,18 @@ def find_user_by_identifier(identifier):
 # =========================================================
 
 class UserSerializer(serializers.ModelSerializer):
-    """Datos del usuario que se devuelven al frontend."""
-
     class Meta:
         model = User
         fields = [
-            'id',
-            'username',
-            'first_name',
-            'last_name',
-            'email',
-            'student_code',
-            'institutional_email',
-            'alternate_email',
-            'department',
-            'phone',
-            'photo_url',
-            'role',
-            'is_active',
-            'status',
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "alternate_email",
+            "enrollment",
+            "role",
+            "is_active",
         ]
         read_only_fields = fields
 
@@ -90,74 +62,51 @@ class UserSerializer(serializers.ModelSerializer):
 # =========================================================
 
 class CustomTokenObtainPairSerializer(serializers.Serializer):
-    """Inicio de sesión con usuario, matrícula o correo."""
-
-    username = serializers.CharField(
-        required=False,
-        allow_blank=True
-    )
-
-    identifier = serializers.CharField(
-        required=False,
-        allow_blank=True
-    )
-
+    username = serializers.CharField(required=False, allow_blank=True)
+    identifier = serializers.CharField(required=False, allow_blank=True)
     password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
 
     @staticmethod
     def get_token(user):
         refresh = RefreshToken.for_user(user)
-
-        refresh['role'] = user.role
-        refresh['username'] = user.username
-        refresh['full_name'] = (
-            user.get_full_name() or user.username
-        )
-        refresh['institutional_email'] = user.institutional_email
-
+        refresh["role"] = user.role
+        refresh["username"] = user.username
+        refresh["full_name"] = user.get_full_name() or user.username
+        refresh["email"] = user.email
         return refresh
 
     def validate(self, attrs):
         identifier = (
-            attrs.get('identifier')
-            or attrs.get('username')
-            or ''
+            attrs.get("identifier") or attrs.get("username") or ""
         ).strip()
-
-        password = attrs.get('password') or ''
+        password = attrs.get("password") or ""
 
         if not identifier or not password:
-            raise serializers.ValidationError({
-                'detail': 'Ingresa tu usuario y contraseña.'
-            })
+            raise serializers.ValidationError(
+                {"detail": "Ingresa tu usuario y contraseña."}
+            )
 
         user = find_user_by_identifier(identifier)
 
-        if user is None:
-            raise serializers.ValidationError({
-                'detail': 'Usuario, matrícula o correo no válido.'
-            })
+        if user is None or not user.check_password(password):
+            raise serializers.ValidationError(
+                {"detail": "Usuario o contraseña incorrectos."}
+            )
 
-        if not user.check_password(password):
-            raise serializers.ValidationError({
-                'detail': 'La contraseña es incorrecta.'
-            })
-
-        if not user.is_active or user.status != User.Status.ACTIVE:
-            raise serializers.ValidationError({
-                'detail': 'Tu cuenta está inactiva.'
-            })
+        if not user.is_active:
+            raise serializers.ValidationError(
+                {"detail": "Tu cuenta está inactiva."}
+            )
 
         refresh = self.get_token(user)
 
         return {
-            'refresh': str(refresh),
-            'access': str(refresh.access_token),
-            'user': UserSerializer(user).data,
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+            "user": UserSerializer(user).data,
         }
 
 
@@ -165,88 +114,151 @@ class CustomTokenObtainPairSerializer(serializers.Serializer):
 # REGISTRO
 # =========================================================
 
-class UserCreateSerializer(serializers.ModelSerializer):
-    """Registro de usuarios y creación de cuentas operativas."""
-
+class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(
         write_only=True,
-        required=True,
+        min_length=8,
         trim_whitespace=False
     )
-
     password_confirm = serializers.CharField(
         write_only=True,
-        required=True,
+        required=False,
         trim_whitespace=False
     )
 
     class Meta:
         model = User
         fields = [
-            'username',
-            'first_name',
-            'last_name',
-            'email',
-            'student_code',
-            'institutional_email',
-            'alternate_email',
-            'department',
-            'phone',
-            'role',
-            'password',
-            'password_confirm',
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "alternate_email",
+            "enrollment",
+            "password",
+            "password_confirm",
         ]
+        read_only_fields = ["id"]
 
-    def validate_role(self, value):
-        allowed_roles = [
-            User.Role.STUDENT,
-            User.Role.PROFESSOR,
-            User.Role.SUPERVISOR,
-        ]
-
-        if value not in allowed_roles:
+    def validate_username(self, value):
+        if User.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError(
-                'No está permitido registrar este rol.'
+                "Este nombre de usuario ya está registrado."
+            )
+        return value
+
+    def validate_email(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "El correo electrónico es obligatorio."
             )
 
+        if User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(
+                "Este correo ya está registrado."
+            )
+        return value
+
+    def validate_alternate_email(self, value):
+        if value and User.objects.filter(
+            alternate_email__iexact=value
+        ).exists():
+            raise serializers.ValidationError(
+                "Este correo alternativo ya está registrado."
+            )
+        return value
+
+    def validate_enrollment(self, value):
+        if value and User.objects.filter(
+            enrollment__iexact=value
+        ).exists():
+            raise serializers.ValidationError(
+                "Esta matrícula ya está registrada."
+            )
+        return value
+
+    def validate_password(self, value):
+        password_validation.validate_password(value)
         return value
 
     def validate(self, attrs):
-        password = attrs.get('password')
-        password_confirm = attrs.get('password_confirm')
+        confirmation = attrs.get("password_confirm")
 
-        if password != password_confirm:
+        if confirmation is not None and attrs["password"] != confirmation:
             raise serializers.ValidationError({
-                'password_confirm': 'Las contraseñas no coinciden.'
+                "password_confirm": "Las contraseñas no coinciden."
             })
-
-        password_validation.validate_password(password)
 
         return attrs
 
     def create(self, validated_data):
-        validated_data.pop('password_confirm')
-        password = validated_data.pop('password')
-
-        # El registro público nunca debe crear administradores.
-        role = validated_data.get('role', User.Role.STUDENT)
-
-        if role == User.Role.ADMIN:
-            raise serializers.ValidationError({
-                'role': 'No está permitido crear administradores.'
-            })
+        validated_data.pop("password_confirm", None)
+        password = validated_data.pop("password")
 
         user = User(**validated_data)
-        user.set_password(password)
-        user.status = User.Status.ACTIVE
+        user.role = User.Role.STUDENT
         user.is_active = True
+        user.set_password(password)
         user.save()
 
         return user
 
 
-# Compatibilidad con código que todavía utilice RegisterSerializer.
-class RegisterSerializer(UserCreateSerializer):
+class UserCreateSerializer(RegisterSerializer):
+    pass
+
+
+# =========================================================
+# PERFIL
+# =========================================================
+
+class ProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "alternate_email",
+            "enrollment",
+            "role",
+        ]
+        read_only_fields = ["id", "username", "role", "enrollment"]
+
+    def validate_email(self, value):
+        queryset = User.objects.filter(email__iexact=value)
+
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "Este correo ya pertenece a otro usuario."
+            )
+
+        return value
+
+    def validate_alternate_email(self, value):
+        if not value:
+            return value
+
+        queryset = User.objects.filter(alternate_email__iexact=value)
+
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "Este correo alternativo ya pertenece a otro usuario."
+            )
+
+        return value
+
+
+class ProfileUpdateSerializer(ProfileSerializer):
     pass
 
 
@@ -255,52 +267,42 @@ class RegisterSerializer(UserCreateSerializer):
 # =========================================================
 
 class ChangePasswordSerializer(serializers.Serializer):
-    current_password = serializers.CharField(
-        write_only=True,
-        required=True
-    )
-
+    current_password = serializers.CharField(write_only=True)
     new_password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
-
     confirm_password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
 
     def validate(self, attrs):
-        request = self.context.get('request')
-        user = getattr(request, 'user', None)
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
 
         if not user or not user.is_authenticated:
+            raise serializers.ValidationError(
+                {"detail": "Debes iniciar sesión."}
+            )
+
+        if not user.check_password(attrs["current_password"]):
             raise serializers.ValidationError({
-                'detail': 'Debes iniciar sesión.'
+                "current_password": "La contraseña actual es incorrecta."
             })
 
-        if not user.check_password(attrs['current_password']):
+        if attrs["new_password"] != attrs["confirm_password"]:
             raise serializers.ValidationError({
-                'current_password': 'La contraseña actual es incorrecta.'
+                "confirm_password": "Las contraseñas no coinciden."
             })
 
-        if attrs['new_password'] != attrs['confirm_password']:
+        if user.check_password(attrs["new_password"]):
             raise serializers.ValidationError({
-                'confirm_password': 'Las contraseñas no coinciden.'
-            })
-
-        if user.check_password(attrs['new_password']):
-            raise serializers.ValidationError({
-                'new_password': (
-                    'La nueva contraseña debe ser diferente '
-                    'a la contraseña actual.'
-                )
+                "new_password": "La nueva contraseña debe ser diferente."
             })
 
         password_validation.validate_password(
-            attrs['new_password'],
+            attrs["new_password"],
             user=user
         )
 
@@ -314,42 +316,34 @@ class ChangePasswordSerializer(serializers.Serializer):
 class PasswordStrengthSerializer(serializers.Serializer):
     password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
 
     def validate(self, attrs):
-        password = attrs['password']
-
+        password = attrs["password"]
         score = 0
 
         if len(password) >= 8:
             score += 1
-
         if len(password) >= 12:
             score += 1
-
         if any(char.islower() for char in password):
             score += 1
-
         if any(char.isupper() for char in password):
             score += 1
-
         if any(char.isdigit() for char in password):
             score += 1
-
         if any(not char.isalnum() for char in password):
             score += 1
 
         if score <= 2:
-            strength = 'DEBIL'
+            strength = "DEBIL"
         elif score <= 4:
-            strength = 'MEDIA'
+            strength = "MEDIA"
         else:
-            strength = 'ALTA'
+            strength = "ALTA"
 
-        attrs['strength'] = strength
-
+        attrs["strength"] = strength
         return attrs
 
 
@@ -364,38 +358,30 @@ class ForgotPasswordSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
-        identifier = attrs['identifier'].strip()
+        user = find_user_by_identifier(attrs["identifier"])
 
-        user = find_user_by_identifier(identifier)
-
-        if user and (
-            not user.is_active
-            or user.status != User.Status.ACTIVE
-        ):
+        if user and not user.is_active:
             user = None
 
-        attrs['user'] = user
-
+        attrs["user"] = user
         return attrs
 
 
 class PasswordResetTokenSerializer(serializers.Serializer):
-    uid = serializers.CharField(required=True)
-    token = serializers.CharField(required=True)
+    uid = serializers.CharField()
+    token = serializers.CharField()
 
     @staticmethod
     def build_for_user(user):
         return {
-            'uid': urlsafe_base64_encode(
-                force_bytes(user.pk)
-            ),
-            'token': default_token_generator.make_token(user),
+            "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+            "token": default_token_generator.make_token(user),
         }
 
     def validate(self, attrs):
         try:
             decoded_uid = urlsafe_base64_decode(
-                attrs['uid']
+                attrs["uid"]
             ).decode()
 
             user = User.objects.get(pk=decoded_uid)
@@ -407,154 +393,181 @@ class PasswordResetTokenSerializer(serializers.Serializer):
             User.DoesNotExist,
         ):
             raise serializers.ValidationError({
-                'detail': 'El enlace de recuperación no es válido.'
+                "detail": "El enlace de recuperación no es válido."
             })
 
-        if not user.is_active or user.status != User.Status.ACTIVE:
+        if not user.is_active:
             raise serializers.ValidationError({
-                'detail': 'La cuenta está inactiva.'
+                "detail": "La cuenta está inactiva."
             })
 
         if not default_token_generator.check_token(
             user,
-            attrs['token']
+            attrs["token"]
         ):
             raise serializers.ValidationError({
-                'detail': 'El enlace expiró o ya fue utilizado.'
+                "detail": "El enlace expiró o ya fue utilizado."
             })
 
-        attrs['user'] = user
-
+        attrs["user"] = user
         return attrs
 
 
 class ResetPasswordSerializer(serializers.Serializer):
-    uid = serializers.CharField(required=True)
-    token = serializers.CharField(required=True)
-
+    uid = serializers.CharField()
+    token = serializers.CharField()
     new_password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
-
     confirm_password = serializers.CharField(
         write_only=True,
-        required=True,
         trim_whitespace=False
     )
 
     def validate(self, attrs):
-        if attrs['new_password'] != attrs['confirm_password']:
+        if attrs["new_password"] != attrs["confirm_password"]:
             raise serializers.ValidationError({
-                'confirm_password': 'Las contraseñas no coinciden.'
+                "confirm_password": "Las contraseñas no coinciden."
             })
 
-        # Reutilizamos la validación del token.
         token_serializer = PasswordResetTokenSerializer(
             data={
-                'uid': attrs['uid'],
-                'token': attrs['token'],
+                "uid": attrs["uid"],
+                "token": attrs["token"],
             }
         )
-
         token_serializer.is_valid(raise_exception=True)
 
-        user = token_serializer.validated_data['user']
+        user = token_serializer.validated_data["user"]
 
         password_validation.validate_password(
-            attrs['new_password'],
+            attrs["new_password"],
             user=user
         )
 
-        attrs['user'] = user
-
+        attrs["user"] = user
         return attrs
-
-
-# =========================================================
-# ACTUALIZACIÓN DE PERFIL
-# =========================================================
-
-class ProfileUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = [
-            'first_name',
-            'last_name',
-            'email',
-            'alternate_email',
-            'department',
-            'phone',
-            'photo_url',
-        ]
-
-
-# =========================================================
-# OPCIONES DE PROFESORES
-# =========================================================
-
-class ProfessorOptionSerializer(serializers.Serializer):
-    id = serializers.CharField()
-    first_name = serializers.CharField()
-    last_name = serializers.CharField(allow_blank=True)
-    student_code = serializers.CharField(allow_blank=True)
-    role = serializers.CharField()
-    status = serializers.CharField()
-
-
-# =========================================================
-# ACTUALIZACIÓN DE ROL
-# =========================================================
-
-class RoleUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ['role']
 
 
 # =========================================================
 # ADMINISTRACIÓN DE USUARIOS
 # =========================================================
 
-class AdminUserUpdateSerializer(serializers.ModelSerializer):
+class UserAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'first_name',
-            'last_name',
-            'email',
-            'student_code',
-            'institutional_email',
-            'alternate_email',
-            'department',
-            'phone',
-            'role',
-            'is_active',
-            'status',
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "alternate_email",
+            "enrollment",
+            "role",
+            "is_active",
         ]
+        read_only_fields = ["id"]
 
-    def validate_role(self, value):
-        if value not in User.Role.values:
+    def validate_username(self, value):
+        queryset = User.objects.filter(username__iexact=value)
+
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
             raise serializers.ValidationError(
-                'El rol seleccionado no es válido.'
+                "Este nombre de usuario ya está registrado."
             )
 
         return value
 
-    def validate(self, attrs):
-        status_value = attrs.get('status')
-        is_active = attrs.get('is_active')
+    def validate_email(self, value):
+        queryset = User.objects.filter(email__iexact=value)
 
-        if status_value == User.Status.ACTIVE:
-            attrs['is_active'] = True
-        elif status_value == User.Status.INACTIVE:
-            attrs['is_active'] = False
-        elif is_active is not None:
-            attrs['status'] = (
-                User.Status.ACTIVE
-                if is_active
-                else User.Status.INACTIVE
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "Este correo ya está registrado."
             )
 
-        return attrs
+        return value
+
+    def validate_alternate_email(self, value):
+        if not value:
+            return value
+
+        queryset = User.objects.filter(
+            alternate_email__iexact=value
+        )
+
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "Este correo alternativo ya está registrado."
+            )
+
+        return value
+
+    def validate_enrollment(self, value):
+        if not value:
+            return value
+
+        queryset = User.objects.filter(
+            enrollment__iexact=value
+        )
+
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                "Esta matrícula ya está registrada."
+            )
+
+        return value
+
+    def validate_role(self, value):
+        allowed_roles = [choice[0] for choice in User.Role.choices]
+
+        if value not in allowed_roles:
+            raise serializers.ValidationError(
+                "El rol seleccionado no es válido."
+            )
+
+        return value
+
+
+class AdminUserUpdateSerializer(UserAdminSerializer):
+    pass
+
+
+class RoleUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["role"]
+
+    def validate_role(self, value):
+        if value not in User.Role.values:
+            raise serializers.ValidationError(
+                "El rol seleccionado no es válido."
+            )
+        return value
+
+
+class ProfessorOptionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "first_name",
+            "last_name",
+            "enrollment",
+            "role",
+            "is_active",
+        ]

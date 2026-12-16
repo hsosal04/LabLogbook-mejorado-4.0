@@ -155,6 +155,7 @@ export interface ComputerUsageRequest {
   updated_at?: string;
 }
 
+
 export interface Attendance {
   id: number;
   user: number;
@@ -163,10 +164,8 @@ export interface Attendance {
   lab_name: string;
   entry_time: string;
   exit_time?: string | null;
-  activity_summary?: string;
-  status: 'REGISTERED' | 'CLOSED';
-  created_by?: number;
-  created_at?: string;
-  updated_at?: string;
+  status: 'REGISTERED' | 'CLOSED' | 'CANCELLED';
+  created_by?: number | null;
   duration_minutes?: number | null;
 }
+

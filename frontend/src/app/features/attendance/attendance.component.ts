@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceService } from '../../core/services/attendance.service';
 import { LabsService } from '../../core/services/labs.service';
@@ -15,14 +16,16 @@ import { UsersService } from '../../core/services/users.service';
         <span class="badge badge-primary">Asistencias</span>
         <h1>Control de asistencias</h1>
         <p class="muted">
-          Registre entradas y salidas con validación mejorada y captura basada en roles.
+          Registro y consulta de entradas y salidas de estudiantes.
         </p>
       </div>
+
       <div class="hero-stats compact-stats">
         <div class="stat-pill">
           <span class="stat-label">Registros</span>
           <strong>{{ records().length }}</strong>
         </div>
+
         <div class="stat-pill">
           <span class="stat-label">Abiertas</span>
           <strong>{{ openCount() }}</strong>
@@ -31,111 +34,214 @@ import { UsersService } from '../../core/services/users.service';
     </section>
 
     <section class="grid grid-2 page-section">
-      <div class="card card-accent">
-        <h2>Registrar entrada de asistencia</h2>
-        <p class="muted">Para alumnos y profesores, el usuario actual se selecciona automáticamente.</p>
 
-        <form [formGroup]="form" (ngSubmit)="createEntry()">
-          @if (canCaptureForOthers()) {
+      @if (canCaptureForOthers()) {
+        <div class="card card-accent">
+          <h2>Registrar entrada de asistencia</h2>
+
+          <p class="muted">
+            Seleccione al estudiante y el laboratorio correspondiente.
+            La hora de entrada se registra automáticamente.
+          </p>
+
+          @if (formError()) {
+            <div class="alert alert-error" role="alert">
+              {{ formError() }}
+            </div>
+          }
+
+          <form [formGroup]="form" (ngSubmit)="createEntry()">
+
             <div>
-              <label>Usuario</label>
-              <select formControlName="user">
-                <option value="">Seleccione un usuario</option>
+              <label for="attendance-user">Estudiante</label>
+
+              <select
+                id="attendance-user"
+                formControlName="user"
+              >
+                <option value="">Seleccione un estudiante</option>
+
                 @for (user of users(); track user.id) {
                   <option [value]="user.id">
-                    {{ user.first_name }} {{ user.last_name }} · {{ user.role }}
+                    {{ user.first_name }} {{ user.last_name }}
+                    · {{ user.enrollment || user.matricula || user.email }}
                   </option>
                 }
               </select>
             </div>
-          }
 
-          <div>
-            <label>Laboratorio</label>
-            <select formControlName="lab">
-              <option value="">Seleccione un laboratorio</option>
-              @for (lab of labs(); track lab.id) {
-                <option [value]="lab.id">{{ lab.code }} · {{ lab.name }}</option>
-              }
-            </select>
-          </div>
+            <div>
+              <label for="attendance-lab">Laboratorio</label>
 
-          <div>
-            <label>Hora de entrada</label>
-            <input type="datetime-local" formControlName="entry_time" />
-          </div>
+              <select
+                id="attendance-lab"
+                formControlName="lab"
+              >
+                <option value="">Seleccione un laboratorio</option>
 
-          <div>
-            <label>Resumen de actividad</label>
-            <textarea formControlName="activity_summary" placeholder="Notas opcionales para esta sesión"></textarea>
-          </div>
+                @for (lab of labs(); track lab.id) {
+                  <option [value]="lab.id">
+                    {{ lab.code }} · {{ lab.name }}
+                  </option>
+                }
+              </select>
+            </div>
 
-          <button class="btn-primary" type="submit" [disabled]="form.invalid">
-            Registrar entrada
-          </button>
-        </form>
-      </div>
+            @if (labs().length === 0) {
+              <p class="muted">
+                No hay laboratorios disponibles para registrar asistencias.
+              </p>
+            }
+
+            <button
+              class="btn-primary"
+              type="submit"
+              [disabled]="form.invalid || saving() || labs().length === 0"
+            >
+              {{ saving() ? 'Registrando...' : 'Registrar entrada' }}
+            </button>
+
+          </form>
+        </div>
+      } @else {
+        <div class="card card-accent">
+          <h2>Consulta de asistencias</h2>
+
+          <p class="muted">
+            Tu perfil tiene permisos de consulta.
+            El registro de entradas y salidas corresponde al Administrador
+            y al Supervisor de laboratorio.
+          </p>
+        </div>
+      }
 
       <div class="card table-wrap card-glow">
+
         <div class="section-title-row">
           <div>
             <h2>Línea de tiempo de asistencias</h2>
-            <p class="muted">Los registros cerrados conservan la hora exacta de salida.</p>
+
+            <p class="muted">
+              Consulta de entradas, salidas y duración de las sesiones.
+            </p>
           </div>
-          <button class="btn-secondary" type="button" (click)="reload()">Actualizar</button>
+
+          <button
+            class="btn-secondary"
+            type="button"
+            (click)="reload()"
+            [disabled]="loading()"
+          >
+            {{ loading() ? 'Actualizando...' : 'Actualizar' }}
+          </button>
         </div>
 
-        <table>
-          <thead>
-            <tr>
-              <th>Usuario</th>
-              <th>Laboratorio</th>
-              <th>Entrada</th>
-              <th>Salida</th>
-              <th>Estado</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
+        @if (tableError()) {
+          <div class="alert alert-error" role="alert">
+            {{ tableError() }}
+          </div>
+        }
 
-          <tbody>
-            @for (item of records(); track item.id) {
+        @if (loading()) {
+          <div class="empty-state">
+            Cargando registros de asistencia...
+          </div>
+        } @else {
+          <table>
+            <thead>
               <tr>
-                <td>
-                  <strong>{{ item.user_name }}</strong>
-                </td>
-                <td>{{ item.lab_name }}</td>
-                <td>{{ item.entry_time ? (item.entry_time | date:'medium') : '-' }}</td>
-                <td>{{ item.exit_time ? (item.exit_time | date:'medium') : 'Abierta' }}</td>
-                <td>
-                  <span class="status-chip" [class.status-open]="!item.exit_time" [class.status-closed]="!!item.exit_time">
-                    {{ item.exit_time ? 'Cerrada' : 'Abierta' }}
-                  </span>
-                </td>
-                <td>
-                  @if (!item.exit_time) {
-                    <button class="btn-secondary" type="button" (click)="closeAttendance(item.id)">
-                      Registrar salida ahora
-                    </button>
-                  } @else {
-                    <span class="muted">Completado</span>
+                <th>Usuario</th>
+                <th>Laboratorio</th>
+                <th>Entrada</th>
+                <th>Salida</th>
+                <th>Estado</th>
+                @if (canCaptureForOthers()) {
+                  <th>Acción</th>
+                }
+              </tr>
+            </thead>
+
+            <tbody>
+              @for (item of records(); track item.id) {
+                <tr>
+                  <td>
+                    <strong>
+                      {{ item.user_name || 'Usuario #' + item.user }}
+                    </strong>
+                  </td>
+
+                  <td>
+                    {{ item.lab_name || 'Laboratorio #' + item.lab }}
+                  </td>
+
+                  <td>
+                    {{
+                      item.entry_time
+                        ? (item.entry_time | date:'medium')
+                        : '-'
+                    }}
+                  </td>
+
+                  <td>
+                    {{
+                      item.exit_time
+                        ? (item.exit_time | date:'medium')
+                        : 'Abierta'
+                    }}
+                  </td>
+
+                  <td>
+                    <span
+                      class="status-chip"
+                      [class.status-open]="!item.exit_time"
+                      [class.status-closed]="!!item.exit_time"
+                    >
+                      {{ item.exit_time ? 'Cerrada' : 'Abierta' }}
+                    </span>
+                  </td>
+
+                  @if (canCaptureForOthers()) {
+                    <td>
+                      @if (!item.exit_time) {
+                        <button
+                          class="btn-secondary"
+                          type="button"
+                          (click)="closeAttendance(item.id)"
+                          [disabled]="closingId() === item.id"
+                        >
+                          {{
+                            closingId() === item.id
+                              ? 'Registrando...'
+                              : 'Registrar salida'
+                          }}
+                        </button>
+                      } @else {
+                        <span class="muted">Completado</span>
+                      }
+                    </td>
                   }
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="6">
-                  <div class="empty-state">Aún no hay registros de asistencia disponibles.</div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+                </tr>
+              } @empty {
+                <tr>
+                  <td [attr.colspan]="canCaptureForOthers() ? 6 : 5">
+                    <div class="empty-state">
+                      Aún no hay registros de asistencia disponibles.
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+
       </div>
     </section>
   `,
 })
 export class AttendanceComponent implements OnInit {
+
   private fb = inject(FormBuilder);
+
   private auth = inject(AuthService);
   private attendanceService = inject(AttendanceService);
   private labsService = inject(LabsService);
@@ -143,92 +249,261 @@ export class AttendanceComponent implements OnInit {
 
   private role = this.auth.currentUser()?.role || 'STUDENT';
 
+  // Permisos de captura de asistencias.
+  canCaptureForOthers = signal(
+    this.role === 'ADMIN' || this.role === 'SUPERVISOR'
+  );
+
+  // Datos de la pantalla.
   records = signal<any[]>([]);
   labs = signal<any[]>([]);
   users = signal<any[]>([]);
-  canCaptureForOthers = signal(this.role === 'ADMIN' || this.role === 'SUPERVISOR');
-  openCount = computed(() => this.records().filter(item => !item.exit_time).length);
 
+  // Estados de carga.
+  loading = signal(false);
+  saving = signal(false);
+  closingId = signal<number | null>(null);
+
+  // Mensajes.
+  formError = signal('');
+  tableError = signal('');
+
+  // Total de asistencias abiertas.
+  openCount = computed(() =>
+    this.records().filter(item =>
+      !item.exit_time &&
+      item.status !== 'CANCELLED'
+    ).length
+  );
+
+  // Formulario de registro.
+  // La hora de entrada la genera el backend.
   form = this.fb.group({
-    user: [''],
+    user: ['', Validators.required],
     lab: ['', Validators.required],
-    entry_time: [this.currentLocalDateTime(), Validators.required],
-    activity_summary: [''],
   });
 
   ngOnInit(): void {
+
     this.reload();
-    this.loadLabs();
+
     if (this.canCaptureForOthers()) {
+
+      this.loadLabs();
       this.loadUsers();
-      this.form.controls.user.addValidators(Validators.required);
-      this.form.controls.user.updateValueAndValidity();
+
     }
   }
 
+  /**
+   * Carga los laboratorios disponibles.
+   */
   loadLabs(): void {
+
     this.labsService.listLabs().subscribe({
-      next: (res) => this.labs.set(res.results),
-      error: (error) => alert(JSON.stringify(error.error || 'No se pudieron cargar los laboratorios.')),
-    });
-  }
 
-  loadUsers(): void {
-    this.usersService.list().subscribe({
       next: (res) => {
-        const allowedRoles = ['STUDENT', 'PROFESSOR'];
-        this.users.set(res.results.filter(user => allowedRoles.includes(user.role) && user.status === 'ACTIVE'));
+
+        this.labs.set(res.results || []);
+
       },
-      error: (error) => alert(JSON.stringify(error.error || 'No se pudieron cargar los usuarios.')),
+
+      error: (error) => {
+
+        console.error('Error al cargar laboratorios:', error);
+
+        this.formError.set(
+          'No se pudieron cargar los laboratorios.'
+        );
+
+      },
+
     });
+
   }
 
+  /**
+   * Carga estudiantes activos.
+   */
+  loadUsers(): void {
+
+    this.usersService.list().subscribe({
+
+      next: (res) => {
+
+        const allowedRoles = ['STUDENT'];
+
+        this.users.set(
+          (res.results || []).filter((user: any) =>
+            allowedRoles.includes(user.role) &&
+            user.is_active === true
+          )
+        );
+
+      },
+
+      error: (error) => {
+
+        console.error('Error al cargar usuarios:', error);
+
+        this.formError.set(
+          'No se pudieron cargar los estudiantes.'
+        );
+
+      },
+
+    });
+
+  }
+
+  /**
+   * Consulta los registros de asistencia.
+   */
   reload(): void {
+
+    this.loading.set(true);
+    this.tableError.set('');
+
     this.attendanceService.list().subscribe({
-      next: (res) => this.records.set(res.results),
-      error: (error) => alert(JSON.stringify(error.error || 'No se pudieron cargar los registros de asistencia.')),
+
+      next: (res) => {
+
+        this.records.set(res.results || []);
+        this.loading.set(false);
+
+      },
+
+      error: (error) => {
+
+        console.error('Error al cargar asistencias:', error);
+
+        this.tableError.set(
+          'No se pudieron cargar los registros de asistencia.'
+        );
+
+        this.loading.set(false);
+
+      },
+
     });
+
   }
 
+  /**
+   * Registra la entrada de un estudiante.
+   * Django establece automáticamente la fecha y hora.
+   */
   createEntry(): void {
-    if (this.form.invalid) return;
+
+    if (
+      this.form.invalid ||
+      !this.canCaptureForOthers() ||
+      this.saving()
+    ) {
+      this.form.markAllAsTouched();
+      return;
+    }
+
+    this.formError.set('');
 
     const raw = this.form.getRawValue();
-    const payload: Record<string, unknown> = {
-      lab: raw.lab,
-      entry_time: raw.entry_time,
-      activity_summary: raw.activity_summary || '',
+
+    const payload = {
+      user: Number(raw.user),
+      lab: Number(raw.lab),
     };
 
-    if (this.canCaptureForOthers()) {
-      payload['user'] = raw.user;
-    }
+    this.saving.set(true);
 
     this.attendanceService.create(payload).subscribe({
+
       next: () => {
+
+        this.saving.set(false);
+
         this.form.reset({
           user: '',
           lab: '',
-          entry_time: this.currentLocalDateTime(),
-          activity_summary: '',
         });
+
         this.reload();
+
       },
-      error: (error) => alert(JSON.stringify(error.error || 'No se pudo registrar la entrada.')),
+
+      error: (error) => {
+
+        console.error('Error al registrar asistencia:', error);
+
+        const backendError = error?.error;
+
+        const message =
+          backendError?.user?.[0] ||
+          backendError?.lab?.[0] ||
+          backendError?.detail ||
+          backendError?.non_field_errors?.[0] ||
+          'No se pudo registrar la entrada.';
+
+        this.formError.set(message);
+
+        this.saving.set(false);
+
+      },
+
     });
+
   }
 
+  /**
+   * Registra la salida de un estudiante.
+   * La hora se determina desde Django.
+   */
   closeAttendance(id: number): void {
-    this.attendanceService.close(id, this.currentLocalDateTime()).subscribe({
-      next: () => this.reload(),
-      error: (error) => alert(JSON.stringify(error.error || 'No se pudo registrar la salida.')),
+
+    if (
+      !this.canCaptureForOthers() ||
+      this.closingId() !== null
+    ) {
+      return;
+    }
+
+    const confirmed = confirm(
+      '¿Deseas registrar la salida de este estudiante?'
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    this.closingId.set(id);
+    this.tableError.set('');
+
+    this.attendanceService.close(id).subscribe({
+
+      next: () => {
+
+        this.closingId.set(null);
+
+        this.reload();
+
+      },
+
+      error: (error) => {
+
+        console.error('Error al cerrar asistencia:', error);
+
+        const backendError = error?.error;
+
+        this.tableError.set(
+          backendError?.detail ||
+          'No se pudo registrar la salida.'
+        );
+
+        this.closingId.set(null);
+
+      },
+
     });
+
   }
 
-  private currentLocalDateTime(): string {
-    const now = new Date();
-    const offset = now.getTimezoneOffset();
-    const local = new Date(now.getTime() - offset * 60000);
-    return local.toISOString().slice(0, 16);
-  }
 }

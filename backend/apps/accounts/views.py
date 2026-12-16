@@ -1,31 +1,67 @@
+import logging
 
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.db.models import Q
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-
-from apps.common.permissions import IsAdminRole
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+)
 
 from .models import User
-from .fcc_professors import PROFESSOR_NAMES
 from .serializers import (
-    AdminUserUpdateSerializer,
-    ChangePasswordSerializer,
+    RegisterSerializer,
+    UserSerializer,
     CustomTokenObtainPairSerializer,
+    ProfileSerializer,
+    ProfileUpdateSerializer,
+    ChangePasswordSerializer,
+    PasswordStrengthSerializer,
     ForgotPasswordSerializer,
     PasswordResetTokenSerializer,
-    PasswordStrengthSerializer,
-    ProfileUpdateSerializer,
-    ProfessorOptionSerializer,
     ResetPasswordSerializer,
-    UserCreateSerializer,
-    UserSerializer,
+    UserAdminSerializer,
+    AdminUserUpdateSerializer,
+    RoleUpdateSerializer,
 )
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================
+# PERMISOS
+# =========================================================
+
+class IsAdminRole(permissions.BasePermission):
+    """Permite el acceso únicamente a administradores."""
+
+    def has_permission(self, request, view):
+        return (
+            request.user
+            and request.user.is_authenticated
+            and request.user.role == User.Role.ADMIN
+        )
+
+
+class IsAdminOrSupervisor(permissions.BasePermission):
+    """Permite el acceso a administradores y supervisores."""
+
+    def has_permission(self, request, view):
+        return (
+            request.user
+            and request.user.is_authenticated
+            and request.user.role in [
+                User.Role.ADMIN,
+                User.Role.SUPERVISOR,
+            ]
+        )
 
 
 # =========================================================
@@ -33,21 +69,17 @@ from .serializers import (
 # =========================================================
 
 class RegisterView(generics.CreateAPIView):
-    queryset = User.objects.all()
-    serializer_class = UserCreateSerializer
+    serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
-
-    def perform_create(self, serializer):
-        # El serializer debe impedir el registro público como ADMIN.
-        serializer.save()
 
 
 # =========================================================
-# AUTENTICACIÓN
+# INICIO DE SESIÓN
 # =========================================================
 
 class LoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+    permission_classes = [permissions.AllowAny]
 
 
 class RefreshView(TokenRefreshView):
@@ -62,18 +94,33 @@ class MeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        serializer = ProfileSerializer(request.user)
+        return Response(serializer.data)
 
     def patch(self, request):
         serializer = ProfileUpdateSerializer(
-            instance=request.user,
+            request.user,
             data=request.data,
-            partial=True
+            partial=True,
+            context={"request": request},
         )
-        serializer.is_valid(raise_exception=True)
-        user = serializer.save()
 
-        return Response(UserSerializer(user).data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(ProfileSerializer(request.user).data)
+
+    def put(self, request):
+        serializer = ProfileUpdateSerializer(
+            request.user,
+            data=request.data,
+            context={"request": request},
+        )
+
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(ProfileSerializer(request.user).data)
 
 
 # =========================================================
@@ -86,17 +133,20 @@ class ChangePasswordView(APIView):
     def post(self, request):
         serializer = ChangePasswordSerializer(
             data=request.data,
-            context={'request': request}
+            context={"request": request},
         )
+
         serializer.is_valid(raise_exception=True)
 
-        user = request.user
-        user.set_password(serializer.validated_data['new_password'])
-        user.save(update_fields=['password'])
+        request.user.set_password(
+            serializer.validated_data["new_password"]
+        )
+        request.user.save(update_fields=["password"])
 
-        return Response({
-            'detail': 'La contraseña se actualizó correctamente.'
-        }, status=status.HTTP_200_OK)
+        return Response(
+            {"detail": "La contraseña se actualizó correctamente."},
+            status=status.HTTP_200_OK,
+        )
 
 
 # =========================================================
@@ -107,20 +157,11 @@ class PasswordStrengthView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        user = (
-            request.user
-            if request.user.is_authenticated
-            else None
-        )
-
-        serializer = PasswordStrengthSerializer(
-            data=request.data,
-            context={'user': user}
-        )
+        serializer = PasswordStrengthSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         return Response({
-            'strength': serializer.validated_data['strength']
+            "strength": serializer.validated_data["strength"]
         })
 
 
@@ -135,49 +176,56 @@ class ForgotPasswordView(APIView):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        user = serializer.validated_data.get('user')
+        user = serializer.validated_data.get("user")
 
-        response_data = {
-            'detail': (
-                'Si la cuenta existe, se envió un correo de recuperación.'
-            )
-        }
-
+        # No revelamos si la cuenta existe o no.
         if user:
-            token_data = PasswordResetTokenSerializer.build_for_user(user)
-
-            reset_link = request.build_absolute_uri(
-                f"/reset-password?uid={token_data['uid']}"
-                f"&token={token_data['token']}"
-            )
-
-            recipient = (
-                user.alternate_email or user.institutional_email
-            )
+            recipient = user.alternate_email or user.email
 
             if recipient:
-                send_mail(
-                    subject='Recuperación de contraseña - LabLogbook',
-                    message=(
-                        f"Hola {user.get_full_name() or user.username}.\n\n"
-                        "Para recuperar su contraseña utiliza el siguiente "
-                        f"enlace:\n{reset_link}\n\n"
-                        "Si no solicitaste este cambio, ignora este mensaje."
-                    ),
-                    from_email=getattr(
-                        settings,
-                        'DEFAULT_FROM_EMAIL',
-                        'noreply@lablogbook.local'
-                    ),
-                    recipient_list=[recipient],
-                    fail_silently=True,
+                uid = urlsafe_base64_encode(force_bytes(user.pk))
+                token = default_token_generator.make_token(user)
+
+                frontend_url = getattr(
+                    settings,
+                    "PASSWORD_RESET_FRONTEND_URL",
+                    "http://localhost:4200/reset-password",
                 )
 
-            # Solo mostrar el token de prueba en desarrollo.
-            if settings.DEBUG:
-                response_data['debug_reset'] = token_data
+                reset_url = (
+                    f"{frontend_url}?uid={uid}&token={token}"
+                )
 
-        return Response(response_data, status=status.HTTP_200_OK)
+                try:
+                    send_mail(
+                        subject="Recuperación de contraseña - LabLogbook",
+                        message=(
+                            f"Hola {user.first_name or user.username},\n\n"
+                            "Recibimos una solicitud para restablecer "
+                            "tu contraseña.\n\n"
+                            f"Utiliza el siguiente enlace:\n{reset_url}\n\n"
+                            "Si no solicitaste este cambio, ignora "
+                            "este mensaje."
+                        ),
+                        from_email=getattr(
+                            settings,
+                            "DEFAULT_FROM_EMAIL",
+                            None,
+                        ),
+                        recipient_list=[recipient],
+                        fail_silently=False,
+                    )
+                except Exception:
+                    logger.exception(
+                        "No se pudo enviar el correo de recuperación."
+                    )
+
+        return Response({
+            "detail": (
+                "Si la cuenta existe, recibirás instrucciones "
+                "para recuperar tu contraseña."
+            )
+        })
 
 
 class ResetPasswordView(APIView):
@@ -187,190 +235,97 @@ class ResetPasswordView(APIView):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        user = serializer.validated_data['user']
-        user.set_password(serializer.validated_data['new_password'])
-        user.save(update_fields=['password'])
+        user = serializer.validated_data["user"]
+        user.set_password(
+            serializer.validated_data["new_password"]
+        )
+        user.save(update_fields=["password"])
 
         return Response({
-            'detail': 'La contraseña se restableció correctamente.'
-        }, status=status.HTTP_200_OK)
+            "detail": "La contraseña se restableció correctamente."
+        })
 
 
 # =========================================================
 # ADMINISTRACIÓN DE USUARIOS
 # =========================================================
 
-class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all().order_by('id')
-    serializer_class = UserSerializer
-
-    def get_permissions(self):
-        if self.action in {'list', 'retrieve', 'professors'}:
-            return [permissions.IsAuthenticated()]
-
-        return [IsAdminRole()]
-
-    def get_queryset(self):
-        user = self.request.user
-
-        if not user.is_authenticated:
-            return User.objects.none()
-
-        visible_roles = [
-            User.Role.STUDENT,
-            User.Role.PROFESSOR,
-            User.Role.SUPERVISOR,
-        ]
-
-        qs = User.objects.all().order_by(
-            'first_name',
-            'last_name',
-            'username'
-        )
-
-        if user.role in {User.Role.ADMIN, User.Role.SUPERVISOR}:
-            base_qs = qs.filter(role__in=visible_roles)
-        else:
-            return qs.none()
-
-        search = (
-            self.request.query_params.get('search') or ''
-        ).strip()
-
-        role = (
-            self.request.query_params.get('role') or ''
-        ).strip().upper()
-
-        status_value = (
-            self.request.query_params.get('status') or ''
-        ).strip().upper()
-
-        if search:
-            base_qs = base_qs.filter(
-                Q(first_name__icontains=search)
-                | Q(last_name__icontains=search)
-                | Q(username__icontains=search)
-                | Q(student_code__icontains=search)
-                | Q(institutional_email__icontains=search)
-                | Q(alternate_email__icontains=search)
-            )
-
-        valid_roles = User.Role.values
-        valid_statuses = User.Status.values
-
-        if role in valid_roles:
-            base_qs = base_qs.filter(role=role)
-
-        if status_value in valid_statuses:
-            base_qs = base_qs.filter(status=status_value)
-
-        return base_qs
+class UserAdminViewSet(viewsets.ModelViewSet):
+    queryset = User.objects.all().order_by("id")
+    serializer_class = UserAdminSerializer
+    permission_classes = [IsAdminRole]
 
     def get_serializer_class(self):
-        if self.action == 'create':
-            return UserCreateSerializer
-
-        if self.action in {'update', 'partial_update'}:
+        if self.action in ["update", "partial_update"]:
             return AdminUserUpdateSerializer
 
-        return UserSerializer
+        if self.action == "change_role":
+            return RoleUpdateSerializer
 
-    # -----------------------------------------------------
-    # CATÁLOGO DE PROFESORES
-    # -----------------------------------------------------
+        return UserAdminSerializer
 
-    @action(
-        detail=False,
-        methods=['get'],
-        permission_classes=[permissions.IsAuthenticated]
-    )
-    def professors(self, request):
-        registered_professors = User.objects.filter(
-            role=User.Role.PROFESSOR,
-            status=User.Status.ACTIVE,
-            is_active=True
-        ).order_by(
-            'first_name',
-            'last_name',
-            'username'
-        )
+    def perform_create(self, serializer):
+        # Las cuentas creadas desde el panel administrativo
+        # reciben una contraseña inutilizable hasta que se establezca otra.
+        user = serializer.save()
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
 
-        options = []
-        seen_names = set()
-
-        for professor in registered_professors:
-            full_name = (
-                professor.get_full_name()
-                or professor.first_name
-                or professor.username
-            ).strip()
-
-            normalized = full_name.casefold()
-
-            if normalized in seen_names:
-                continue
-
-            seen_names.add(normalized)
-
-            options.append({
-                'id': professor.id,
-                'first_name': full_name,
-                'last_name': '',
-                'student_code': professor.student_code,
-                'role': User.Role.PROFESSOR,
-                'status': professor.status,
-            })
-
-        for index, name in enumerate(PROFESSOR_NAMES, start=1):
-            full_name = name.strip()
-            normalized = full_name.casefold()
-
-            if not full_name or normalized in seen_names:
-                continue
-
-            seen_names.add(normalized)
-
-            options.append({
-                'id': f'directory-{index}',
-                'first_name': full_name,
-                'last_name': '',
-                'student_code': '',
-                'role': User.Role.PROFESSOR,
-                'status': 'DIRECTORY',
-            })
-
-        options.sort(
-            key=lambda item: item['first_name'].casefold()
-        )
-
-        return Response(options, status=status.HTTP_200_OK)
-
-    # -----------------------------------------------------
-    # ACTIVAR / DESACTIVAR USUARIOS
-    # -----------------------------------------------------
-
-    @action(detail=True, methods=['patch'])
-    def toggle_status(self, request, pk=None):
+    def destroy(self, request, *args, **kwargs):
         user = self.get_object()
 
-        if user.role == User.Role.ADMIN:
+        if user.pk == request.user.pk:
             return Response(
-                {'detail': 'No se puede modificar el estado de un administrador desde aquí.'},
-                status=status.HTTP_403_FORBIDDEN
+                {"detail": "No puedes eliminar tu propia cuenta."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        new_status = (
-            User.Status.INACTIVE
-            if user.status == User.Status.ACTIVE
-            else User.Status.ACTIVE
+        if (
+            user.role == User.Role.ADMIN
+            and User.objects.filter(
+                role=User.Role.ADMIN,
+                is_active=True,
+            ).count() <= 1
+        ):
+            return Response(
+                {"detail": "No puedes eliminar al último administrador activo."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return super().destroy(request, *args, **kwargs)
+
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path="change-role",
+    )
+    def change_role(self, request, pk=None):
+        user = self.get_object()
+
+        serializer = RoleUpdateSerializer(
+            user,
+            data=request.data,
+            partial=True,
         )
+        serializer.is_valid(raise_exception=True)
 
-        user.status = new_status
-        user.is_active = new_status == User.Status.ACTIVE
+        if (
+            user.role == User.Role.ADMIN
+            and serializer.validated_data["role"] != User.Role.ADMIN
+            and User.objects.filter(
+                role=User.Role.ADMIN,
+                is_active=True,
+            ).count() <= 1
+        ):
+            return Response(
+                {"detail": "No puedes cambiar el rol del último administrador activo."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        user.save(update_fields=['status', 'is_active'])
+        serializer.save()
 
-        return Response(
-            UserSerializer(user).data,
-            status=status.HTTP_200_OK
-        )
+        return Response(UserAdminSerializer(user).data)
+
+
+# Compatibilidad con user_urls.py
+UserViewSet = UserAdminViewSet
