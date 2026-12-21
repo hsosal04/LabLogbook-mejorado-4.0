@@ -2,176 +2,329 @@
 
 Aplicación web para la gestión digital de bitácoras, asistencias, actividades, percances, laboratorios, salones y solicitudes académicas de la Facultad de Ciencias de la Computación.
 
-Esta versión está alineada con el protocolo de tesis actualizado: conserva el enfoque por roles (Administrador, Supervisor, Profesor y Alumno), mantiene los flujos de solicitudes de salón y equipo de cómputo, y respeta los fondos institucionales configurados previamente.
-
-
-LabLogbook es una aplicación web orientada al **control digital de bitácoras, asistencias, actividades, laboratorios, uso de salones y horario semanal de clases** dentro de un contexto universitario.
+El sistema está alineado con el protocolo de tesis actualizado y utiliza control de acceso por roles: Administrador, Supervisor de laboratorio, Profesor y Estudiante.
 
 ## Propósito del proyecto
 
-El sistema fue organizado para que **coincida con la redacción de la tesis** y permita identificar con claridad sus módulos, su arquitectura y su funcionamiento real. La solución centraliza el registro de información operativa y aplica control de acceso por roles para mejorar la trazabilidad, la consulta histórica y la supervisión académica y administrativa.
+LabLogbook centraliza el registro de información operativa y académica mediante una plataforma web. Permite mejorar la trazabilidad, la consulta histórica y la supervisión de los espacios y recursos universitarios.
 
 ## Arquitectura implementada
 
-- **Frontend:** Angular (aplicación standalone)
-- **Backend:** Django + Django REST Framework
-- **Autenticación:** JSON Web Token (JWT)
-- **Persistencia local:** SQLite
-- **Persistencia en producción:** Postgres en Render
-- **Persistencia prevista a futuro:** MySQL en un escenario de producción
-- **Integración opcional preparada:** adaptador base para Firestore/Firebase, no activo en esta versión local
+- **Frontend:** Angular 19 (aplicación standalone).
+- **Backend:** Django y Django REST Framework.
+- **Autenticación:** JSON Web Token (JWT).
+- **Base de datos local:** SQLite.
+- **Base de datos en producción:** PostgreSQL en Render.
+- **Integración futura:** adaptador base para Firestore/Firebase, no activo en esta versión.
 
+## Roles del sistema
 
-## Roles contemplados
+- Administrador.
+- Supervisor de laboratorio.
+- Profesor.
+- Estudiante.
 
-- **Administrador**
-- **Supervisor de laboratorio**
-- **Profesor**
-- **Estudiante**
+## Módulos funcionales
 
-## Módulos funcionales incluidos
-
-- Autenticación e inicio de sesión
-- Gestión de usuarios y roles
-- Catálogo de laboratorios
-- Registro y cierre de asistencias
-- Registro de actividades
-- Uso y reservación de salones
-- Reporte de asistencias
-- Reporte de utilización
-- Horario semanal de clases por salón
-- Perfil del usuario
+- Autenticación e inicio de sesión.
+- Gestión de usuarios y roles.
+- Catálogo de laboratorios.
+- Registro y cierre de asistencias.
+- Registro de actividades.
+- Solicitudes y reservaciones de salones.
+- Solicitudes de equipo de cómputo.
+- Reportes de asistencia.
+- Reportes de utilización.
+- Horario semanal de clases por salón.
+- Gestión del perfil del usuario.
+- Registro y seguimiento de percances.
 
 ## Correspondencia con la tesis
 
-Para facilitar la explicación del proyecto dentro del documento recepcional, se incluye el archivo:
+El archivo `GUIA_CONCORDANCIA_TESIS.md` describe la relación entre los módulos implementados y las secciones correspondientes de la tesis.
 
-- **GUIA_CONCORDANCIA_TESIS.md**
+---
 
-En ese archivo se indica qué módulo del sistema respalda cada sección importante de la tesis y qué elementos conviene mencionar como evidencia técnica.
+## Requisitos previos
+
+Antes de ejecutar el proyecto, instala:
+
+- Python.
+- Node.js y npm.
+- Angular CLI.
+- Git.
+
+Comprueba las instalaciones:
+
+```bash
+python --version
+node --version
+npm --version
+git --version
+```
+
+Instala Angular CLI si todavía no está disponible:
+
+```bash
+npm install -g @angular/cli
+```
 
 ## Ejecución del backend
 
+Abre una terminal y ejecuta los siguientes comandos desde la carpeta principal del proyecto:
+
+### 1. Entrar al backend
+
 ```bash
 cd backend
+```
+
+### 2. Crear el entorno virtual
+
+```bash
 python -m venv venv
+```
+
+### 3. Activar el entorno virtual en Windows
+
+```bash
 venv\Scripts\activate
+```
+
+### 4. Instalar dependencias
+
+```bash
 python -m pip install -r requirements.txt
+```
+
+### 5. Aplicar migraciones
+
+```bash
 python manage.py migrate
+```
+
+### 6. Ejecutar comandos de preparación
+
+```bash
 python manage.py sync_professor_classroom_requests
 python manage.py ensure_admin
 python manage.py seed_demo_data
+```
+
+### 7. Iniciar el servidor
+
+```bash
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Backend base:
+**Direcciones del backend:**
 
-```text
-http://127.0.0.1:8000/admin/
-```
+- API: `http://127.0.0.1:8000/`
+- Django Admin: `http://127.0.0.1:8000/admin/`
+
+Mantén abierta esta terminal mientras utilizas el sistema.
 
 ## Ejecución del frontend
 
+Abre una segunda terminal.
+
+### 1. Entrar al frontend
+
 ```bash
 cd frontend
+```
+
+### 2. Instalar dependencias
+
+```bash
 npm install
+```
+
+### 3. Iniciar Angular
+
+```bash
 npm start
-ng serve --host 0.0.0.0
 ```
 
-Frontend base:
+También puedes utilizar:
 
-```text
-http://localhost:4200
+```bash
+ng serve
 ```
 
-## Nota para Angular 19
+**Dirección del frontend:**
 
-Los scripts del frontend ya quedaron definidos con el nombre explícito del proyecto (`lablogbook-frontend`) para evitar errores de arranque relacionados con la resolución del workspace en algunas instalaciones de Angular CLI.
+`http://localhost:4200/`
 
-## Usuarios de demostración
+Mantén abierta esta segunda terminal mientras utilizas la aplicación.
 
-Después de ejecutar `seed_demo_data`, se generan cuentas de ejemplo:
+## Ejecución rápida en Windows
 
-- `202058364` - Administrador
-- `supervisor` - Supervisor
-- `professor` - Profesor
-- `student` - Estudiante
-
-Todos usan la misma contraseña de demostración.
-
-## Endpoints principales
-
-- `POST /api/auth/register/`
-- `POST /api/auth/login/`
-- `POST /api/auth/refresh/`
-- `GET /api/auth/me/`
-- `GET /api/users/`
-- `GET /api/users/professors/`
-- `GET /api/labs/`
-- `POST /api/labs/`
-- `GET /api/attendance/`
-- `POST /api/attendance/`
-- `PATCH /api/attendance/{id}/close/`
-- `GET /api/activities/`
-- `POST /api/activities/`
-- `GET /api/labs/classroom-usage/`
-- `POST /api/labs/classroom-usage/`
-- `POST /api/labs/classroom-usage/{id}/approve/`
-- `POST /api/labs/classroom-usage/{id}/reject/`
-- `GET /api/reports/attendance-by-lab/`
-- `GET /api/reports/utilization/`
-- `GET /api/labs/class-schedules/`
-- `POST /api/labs/class-schedules/bulk_upsert/`
-
-## Nota técnica importante
-
-Esta entrega está preparada para **demostración local y documentación de tesis**. Por ello:
-
-- el funcionamiento principal está respaldado por **Django ORM + SQLite** en local y **Postgres** en producción;
-- la referencia a **MySQL** corresponde a un posible entorno de producción futuro;
-- la referencia a **Firestore/Firebase** corresponde a una posibilidad de integración posterior y **no constituye la base activa del sistema en esta versión**.
-
-## Empaquetado recomendado
-
-Para entregas académicas, se recomienda distribuir el proyecto **sin** `node_modules`, `.venv`, `.angular`, `__pycache__` y demás archivos temporales, ya que el código fuente, los archivos de configuración y las dependencias declaradas son suficientes para reconstruir el entorno.
-
-## Ajuste de ejecución y roles visibles
-
-Esta versión incluye scripts de arranque para backend y frontend, además de un comando de administración para crear o restaurar la cuenta principal del sistema.
-
-### Cuenta administradora
-
-- Usuario: `202058364`
-- Contraseña: la misma contraseña de demostración
-- Django Admin: `http://127.0.0.1:8000/admin/`
-- Frontend: `http://localhost:4200/`
-
-El rol `ADMIN` se conserva para acceso interno, gestión del sistema y panel de Django. En los formularios operativos solo se muestran los roles `Estudiante`, `Supervisor` y `Profesor`.
-
-### Ejecución rápida en Windows
+El proyecto incluye un archivo para iniciar el sistema:
 
 ```bat
 iniciar_sistema_windows.bat
 ```
 
-### Ejecución manual
+Este archivo permite automatizar el arranque de los servicios según su configuración.
 
-Backend:
+## Usuarios de demostración
+
+Después de ejecutar `seed_demo_data`, se generan cuentas de ejemplo:
+
+| Usuario | Rol |
+|---|---|
+| `202058364` | Administrador |
+| `supervisor` | Supervisor |
+| `professor` | Profesor |
+| `student` | Estudiante |
+
+Las cuentas utilizan la contraseña de demostración configurada por el proyecto.
+
+## Reglas principales de asistencia
+
+- El Profesor registra su propia entrada y salida.
+- El Estudiante registra su propia entrada y salida.
+- Ningún usuario puede modificar las asistencias de otras personas.
+- No se permite mantener dos asistencias abiertas para el mismo usuario.
+- El Administrador puede consultar todas las asistencias.
+- El Supervisor consulta las asistencias de sus laboratorios asignados.
+- Las horas de entrada y salida son generadas por el backend.
+
+## Endpoints principales
+
+### Autenticación
+
+- `POST /api/auth/register/`
+- `POST /api/auth/login/`
+- `POST /api/auth/refresh/`
+- `GET /api/auth/me/`
+
+### Usuarios
+
+- `GET /api/users/`
+- `GET /api/users/professors/`
+
+### Laboratorios
+
+- `GET /api/labs/`
+- `POST /api/labs/`
+
+### Asistencias
+
+- `GET /api/attendance/`
+- `POST /api/attendance/`
+- `POST /api/attendance/{id}/close/`
+
+### Actividades
+
+- `GET /api/activities/`
+- `POST /api/activities/`
+
+### Solicitudes de salones
+
+- `GET /api/labs/classroom-usage/`
+- `POST /api/labs/classroom-usage/`
+- `POST /api/labs/classroom-usage/{id}/approve/`
+- `POST /api/labs/classroom-usage/{id}/reject/`
+
+### Reportes
+
+- `GET /api/reports/attendance-by-lab/`
+- `GET /api/reports/utilization/`
+
+### Horarios
+
+- `GET /api/labs/class-schedules/`
+- `POST /api/labs/class-schedules/bulk_upsert/`
+
+## Comandos de Git y GitHub
+
+Los siguientes comandos permiten actualizar el repositorio después de realizar cambios en el proyecto.
+
+Ejecuta los comandos desde la carpeta principal de LabLogbook.
+
+### 1. Entrar a la carpeta del proyecto
 
 ```bash
-cd backend
-python -m pip install -r requirements.txt
-python manage.py migrate
-python manage.py ensure_admin
-python manage.py seed_demo_data
-python manage.py runserver 127.0.0.1:8000
+cd C:\Users\usuario\Downloads\LabLogbook_mejorado_4.0
 ```
 
-Frontend:
+### 2. Revisar los cambios
 
 ```bash
-cd frontend
-npm install
-npm start
+git status
 ```
+
+### 3. Agregar los archivos modificados
+
+```bash
+git add .
+```
+
+### 4. Crear un commit
+
+```bash
+git commit -m "Actualizacion de LabLogbook"
+```
+
+### 5. Subir los cambios a GitHub
+
+```bash
+git push origin main
+```
+
+### 6. Comprobar que el repositorio esté actualizado
+
+```bash
+git status
+```
+
+El resultado esperado es:
+
+```text
+On branch main
+Your branch is up to date with 'origin/main'.
+nothing to commit, working tree clean
+```
+
+### Otros comandos útiles
+
+Consultar la rama actual:
+
+```bash
+git branch
+```
+
+Consultar los últimos commits:
+
+```bash
+git log --oneline -5
+```
+
+Descargar los últimos cambios del repositorio:
+
+```bash
+git pull origin main
+```
+
+## Recomendaciones de seguridad
+
+Antes de subir cambios a GitHub:
+
+- No incluir archivos `.env`.
+- No publicar contraseñas ni claves secretas.
+- No subir bases de datos locales con información personal.
+- Mantener `node_modules`, `venv`, `.angular` y `__pycache__` fuera del repositorio.
+- Utilizar variables de entorno para las credenciales de producción.
+
+## Nota técnica
+
+Esta versión está preparada para demostración local y documentación de tesis.
+
+- SQLite se utiliza como base de datos local.
+- PostgreSQL se utiliza en producción mediante Render.
+- MySQL corresponde a una posible alternativa futura.
+- Firestore/Firebase representa una integración prevista, pero no activa.
+
+La ejecución y las funcionalidades descritas deben corresponder con la versión del código desplegada.
