@@ -21,17 +21,12 @@ class AttendanceRolePermission(BasePermission):
         if not request.user.is_authenticated:
             return False
 
-        role = request.user.role
-
-        if request.method in SAFE_METHODS:
-            return role in {
-                'ADMIN',
-                'SUPERVISOR',
-                'PROFESSOR',
-                'STUDENT'
-            }
-
-        return role in {'ADMIN', 'SUPERVISOR'}
+        return request.user.role in {
+            'ADMIN',
+            'SUPERVISOR',
+            'PROFESSOR',
+            'STUDENT'
+        }
 
 
 class AttendanceViewSet(viewsets.ModelViewSet):
@@ -44,6 +39,14 @@ class AttendanceViewSet(viewsets.ModelViewSet):
 
     serializer_class = AttendanceSerializer
     permission_classes = [AttendanceRolePermission]
+
+    http_method_names = [
+        'get',
+        'post',
+        'delete',
+        'head',
+        'options'
+    ]
 
     def get_queryset(self):
 
@@ -65,53 +68,44 @@ class AttendanceViewSet(viewsets.ModelViewSet):
 
         user = self.request.user
 
-        if user.role not in {'ADMIN', 'SUPERVISOR'}:
+        if user.role not in {'STUDENT', 'PROFESSOR'}:
             raise PermissionDenied(
-                'No tiene permisos para registrar asistencias.'
+                'Solo Profesor y Estudiante pueden '
+                'registrar su propia asistencia.'
             )
 
-        target_user = serializer.validated_data.get('user')
         lab = serializer.validated_data.get('lab')
 
-        if not target_user or not lab:
-            raise ValidationError(
-                'Debe seleccionar un estudiante y un laboratorio.'
-            )
-
-        if target_user.role != 'STUDENT':
+        if not lab:
             raise ValidationError({
-                'user': 'La asistencia debe corresponder a un estudiante.'
+                'lab': 'Debe seleccionar un laboratorio.'
             })
 
-        if user.role == 'SUPERVISOR':
-            if not lab.supervisors.filter(id=user.id).exists():
-                raise PermissionDenied(
-                    'El laboratorio no está asignado al supervisor.'
-                )
-
-        if Attendance.objects.filter(
-            user=target_user,
+        # Evita que el usuario tenga otra asistencia abierta.
+        existing = Attendance.objects.filter(
+            user=user,
             status=Attendance.Status.REGISTERED,
             exit_time__isnull=True
-        ).exists():
+        ).exists()
+
+        if existing:
             raise ValidationError({
-                'user': (
-                    'El estudiante ya tiene una asistencia abierta.'
-                )
+                'user': 'Ya tienes una asistencia abierta.'
             })
 
         try:
             with transaction.atomic():
+
                 serializer.save(
+                    user=user,
                     created_by=user,
                     status=Attendance.Status.REGISTERED,
                     entry_time=timezone.now()
                 )
+
         except IntegrityError:
             raise ValidationError({
-                'user': (
-                    'El estudiante ya tiene una asistencia abierta.'
-                )
+                'user': 'Ya tienes una asistencia abierta.'
             })
 
     def update(self, request, *args, **kwargs):
@@ -123,7 +117,7 @@ class AttendanceViewSet(viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
 
         raise PermissionDenied(
-            'Utilice la acción de cierre para registrar la salida.'
+            'Utiliza la acción de cierre para registrar tu salida.'
         )
 
     def destroy(self, request, *args, **kwargs):
@@ -141,18 +135,18 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         attendance = self.get_object()
         user = request.user
 
-        if user.role not in {'ADMIN', 'SUPERVISOR'}:
-            raise PermissionDenied(
-                'No tiene permisos para registrar salidas.'
-            )
+        # Profesor y Estudiante solo cierran su propia asistencia.
+        if user.role in {'STUDENT', 'PROFESSOR'}:
 
-        if user.role == 'SUPERVISOR':
-            if not attendance.lab.supervisors.filter(
-                id=user.id
-            ).exists():
+            if attendance.user_id != user.id:
                 raise PermissionDenied(
-                    'No puede cerrar asistencias de laboratorios no asignados.'
+                    'No puedes cerrar la asistencia de otro usuario.'
                 )
+
+        else:
+            raise PermissionDenied(
+                'Solo puedes cerrar tu propia asistencia.'
+            )
 
         if attendance.exit_time:
             raise ValidationError(

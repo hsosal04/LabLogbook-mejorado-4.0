@@ -9,6 +9,7 @@ User = get_user_model()
 class AttendanceSerializer(serializers.ModelSerializer):
 
     user_name = serializers.SerializerMethodField()
+
     lab_name = serializers.CharField(
         source='lab.name',
         read_only=True
@@ -16,9 +17,10 @@ class AttendanceSerializer(serializers.ModelSerializer):
 
     duration_minutes = serializers.SerializerMethodField()
 
+    # El usuario se obtiene de la sesión autenticada.
+    # No se permite elegir a otra persona.
     user = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.filter(role='STUDENT'),
-        required=False
+        read_only=True
     )
 
     class Meta:
@@ -39,7 +41,9 @@ class AttendanceSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             'id',
+            'user',
             'created_by',
+            'entry_time',
             'exit_time',
             'status',
             'user_name',
@@ -65,48 +69,56 @@ class AttendanceSerializer(serializers.ModelSerializer):
 
         request = self.context.get('request')
 
-        if not request:
-            return attrs
+        if not request or not request.user.is_authenticated:
+            raise serializers.ValidationError(
+                'Debes iniciar sesión para registrar asistencia.'
+            )
 
         user = request.user
+
         lab = attrs.get(
             'lab',
             getattr(self.instance, 'lab', None)
         )
 
-        if user.role not in {'ADMIN', 'SUPERVISOR'}:
+        # Profesor y Estudiante solamente pueden
+        # registrar su propia asistencia.
+        if user.role in {'PROFESSOR', 'STUDENT'}:
+
+            if self.instance:
+                raise serializers.ValidationError(
+                    'No puedes modificar registros de asistencia.'
+                )
+
+            if not lab:
+                raise serializers.ValidationError({
+                    'lab': 'Debes seleccionar un laboratorio.'
+                })
+
+        # Administrador y Supervisor no pueden
+        # utilizar este serializador para modificar asistencias.
+        elif user.role in {'ADMIN', 'SUPERVISOR'}:
+
+            if self.instance:
+                raise serializers.ValidationError(
+                    'No puedes modificar directamente una asistencia.'
+                )
+
+        else:
             raise serializers.ValidationError(
-                'Solo el administrador y el supervisor '
-                'pueden registrar asistencias.'
+                'No tienes permisos para registrar asistencias.'
             )
 
+        # El Supervisor solamente puede operar
+        # en los laboratorios que tiene asignados.
         if user.role == 'SUPERVISOR' and lab:
             if not lab.supervisors.filter(
                 id=user.id
             ).exists():
                 raise serializers.ValidationError({
                     'lab': (
-                        'No puede registrar asistencias '
-                        'en un laboratorio no asignado.'
-                    )
-                })
-
-        entry_time = attrs.get(
-            'entry_time',
-            getattr(self.instance, 'entry_time', None)
-        )
-
-        exit_time = attrs.get(
-            'exit_time',
-            getattr(self.instance, 'exit_time', None)
-        )
-
-        if entry_time and exit_time:
-            if exit_time <= entry_time:
-                raise serializers.ValidationError({
-                    'exit_time': (
-                        'La salida debe ser posterior '
-                        'a la entrada.'
+                        'No puedes acceder a un laboratorio '
+                        'que no tienes asignado.'
                     )
                 })
 

@@ -29,11 +29,10 @@ export class AttendanceService {
   }
 
   /**
-   * Registrar entrada de un estudiante.
-   * Django establece automáticamente entry_time.
+   * Registrar la entrada del usuario autenticado.
+   * Django establece automáticamente usuario y hora.
    */
   create(payload: {
-    user: number;
     lab: number;
   }) {
 
@@ -45,8 +44,7 @@ export class AttendanceService {
   }
 
   /**
-   * Registrar salida de un estudiante.
-   * Django establece automáticamente exit_time.
+   * Registrar la salida del usuario autenticado.
    */
   close(id: number) {
 

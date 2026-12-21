@@ -36,7 +36,7 @@ import { PATTERNS, sanitizeValue } from '../../shared/form-validators';
               <select formControlName="lab">
                 <option value="">Seleccione un espacio</option>
                 @for (lab of labs(); track lab.id) {
-                  <option [value]="lab.id">{{ lab.code }} · {{ lab.name }} · {{ lab.available_computers ?? 0 }} computadoras</option>
+                  <option [value]="lab.id">{{ lab.code }} · {{ lab.name }} · {{ lab.available_computers }} computadoras</option>
                 }
               </select>
               @if (selectedLabInfo()) {
