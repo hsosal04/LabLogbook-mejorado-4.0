@@ -144,6 +144,7 @@ npm install
 
 ```bash
 npm start
+npm.cmd start
 ```
 
 También puedes utilizar:
