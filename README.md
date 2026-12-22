@@ -1,4 +1,4 @@
-# LabLogbook
+# LabLogBook
 
 Aplicación web para la gestión digital de bitácoras, asistencias, actividades, percances, laboratorios, salones y solicitudes académicas de la Facultad de Ciencias de la Computación.
 
@@ -6,7 +6,7 @@ El sistema está alineado con el protocolo de tesis actualizado y utiliza contro
 
 ## Propósito del proyecto
 
-LabLogbook centraliza el registro de información operativa y académica mediante una plataforma web. Permite mejorar la trazabilidad, la consulta histórica y la supervisión de los espacios y recursos universitarios.
+LabLogBook centraliza el registro de información operativa y académica mediante una plataforma web. Permite mejorar la trazabilidad, la consulta histórica y la supervisión de los espacios y recursos universitarios.
 
 ## Arquitectura implementada
 
@@ -243,12 +243,12 @@ Las cuentas utilizan la contraseña de demostración configurada por el proyecto
 
 Los siguientes comandos permiten actualizar el repositorio después de realizar cambios en el proyecto.
 
-Ejecuta los comandos desde la carpeta principal de LabLogbook.
+Ejecuta los comandos desde la carpeta principal de LabLogBook.
 
 ### 1. Entrar a la carpeta del proyecto
 
 ```bash
-cd C:\Users\usuario\Downloads\LabLogbook_mejorado_4.0
+cd C:\Users\usuario\Downloads\LabLogBook_mejorado_4.0
 ```
 
 ### 2. Revisar los cambios
@@ -266,7 +266,7 @@ git add .
 ### 4. Crear un commit
 
 ```bash
-git commit -m "Actualizacion de LabLogbook"
+git commit -m "Actualizacion de LabLogBook"
 ```
 
 ### 5. Subir los cambios a GitHub
