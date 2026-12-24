@@ -1,124 +1,293 @@
-import re
+from datetime import datetime, timedelta
+
 from django.utils import timezone
 from rest_framework import serializers
-from .models import Activity
 
-NAME_RE = re.compile(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]+$")
-TEXT_RE = re.compile(r'^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9().,#/& -]*$')
-NRC_RE = re.compile(r'^\d{0,6}$')
-STUDENT_CODE_RE = re.compile(r'^\d{9}$')
-CLASS_TIME_RE = re.compile(r'^[0-9: apmAPM-]{0,30}$')
+from .models import Activity
+from apps.attendance.models import Attendance
 
 
 class ActivitySerializer(serializers.ModelSerializer):
-    lab_name = serializers.SerializerMethodField()
+
+    lab_name = serializers.CharField(
+        source='lab.name',
+        read_only=True
+    )
+
     created_by_name = serializers.SerializerMethodField()
-    resolved_by_name = serializers.SerializerMethodField()
-    full_name = serializers.SerializerMethodField()
+
+    attendance_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Activity
+
         fields = [
-            'id', 'record_type', 'status', 'student_code', 'first_name', 'last_name', 'full_name',
-            'description', 'subject_name', 'nrc', 'class_time', 'lab', 'lab_name', 'activity_date',
-            'entry_time', 'exit_time', 'resolved_at', 'created_by', 'created_by_name', 'resolved_by',
-            'resolved_by_name', 'created_at', 'updated_at'
-        ]
-        # record_type y activity_date se asignan automáticamente en el backend
-        # según el rol del usuario autenticado. No deben enviarse desde el formulario.
-        read_only_fields = [
-            'record_type', 'status', 'activity_date',
-            'created_by', 'resolved_by', 'resolved_at',
-            'entry_time', 'exit_time', 'created_at', 'updated_at'
+            'id',
+            'lab',
+            'lab_name',
+            'attendance',
+            'attendance_detail',
+            'activity_date',
+            'activity_time',
+            'description',
+            'duration_minutes',
+            'status',
+            'created_by',
+            'created_by_name',
+            'created_at',
+            'updated_at',
         ]
 
-    def get_lab_name(self, obj):
-        return obj.lab.name
+        read_only_fields = [
+            'id',
+            'created_by',
+            'created_by_name',
+            'created_at',
+            'updated_at',
+        ]
 
     def get_created_by_name(self, obj):
-        return obj.created_by.get_full_name() or obj.created_by.username
+        if not obj.created_by:
+            return None
 
-    def get_resolved_by_name(self, obj):
-        return obj.resolved_by.get_full_name() or obj.resolved_by.username if obj.resolved_by else None
+        return (
+            obj.created_by.get_full_name()
+            or obj.created_by.username
+        )
 
-    def get_full_name(self, obj):
-        return f'{obj.first_name} {obj.last_name}'.strip()
+    def get_attendance_detail(self, obj):
+        if not obj.attendance:
+            return None
 
-    def validate_first_name(self, value):
-        value = (value or '').strip()
-        if not NAME_RE.fullmatch(value):
-            raise serializers.ValidationError('El nombre contiene caracteres no permitidos.')
-        return value
-
-    def validate_last_name(self, value):
-        value = (value or '').strip()
-        if not NAME_RE.fullmatch(value):
-            raise serializers.ValidationError('Los apellidos contienen caracteres no permitidos.')
-        return value
-
-    def validate_student_code(self, value):
-        value = (value or '').strip()
-        if not STUDENT_CODE_RE.fullmatch(value):
-            raise serializers.ValidationError('La matrícula debe contener exactamente 9 dígitos.')
-        return value
+        return {
+            'id': obj.attendance.id,
+            'user': (
+                obj.attendance.user.get_full_name()
+                or obj.attendance.user.username
+            ),
+            'lab': obj.attendance.lab.name,
+            'entry_time': obj.attendance.entry_time,
+            'exit_time': obj.attendance.exit_time,
+            'status': obj.attendance.status,
+        }
 
     def validate_description(self, value):
         value = (value or '').strip()
-        if value and not TEXT_RE.fullmatch(value):
-            raise serializers.ValidationError('La descripción contiene caracteres no permitidos.')
+
+        if not value:
+            raise serializers.ValidationError(
+                'La descripción de la actividad es obligatoria.'
+            )
+
+        if len(value) < 5:
+            raise serializers.ValidationError(
+                'La descripción debe contener al menos 5 caracteres.'
+            )
+
         return value
 
-    def validate_subject_name(self, value):
-        value = (value or '').strip()
-        if value and not TEXT_RE.fullmatch(value):
-            raise serializers.ValidationError('El nombre de la materia contiene caracteres no permitidos.')
+    def validate_duration_minutes(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError(
+                'La duración debe ser mayor que cero.'
+            )
+
         return value
 
-    def validate_nrc(self, value):
-        value = (value or '').strip()
-        if value and not NRC_RE.fullmatch(value):
-            raise serializers.ValidationError('El NRC debe contener hasta 6 dígitos.')
-        return value
+    def validate_status(self, value):
+        allowed_statuses = {
+            Activity.Status.PENDING,
+            Activity.Status.COMPLETED,
+        }
 
-    def validate_class_time(self, value):
-        value = (value or '').strip()
-        if value and not CLASS_TIME_RE.fullmatch(value):
-            raise serializers.ValidationError('El formato de la hora de clase no es válido.')
+        if value not in allowed_statuses:
+            raise serializers.ValidationError(
+                'El estado debe ser Pendiente o Completa.'
+            )
+
         return value
 
     def validate(self, attrs):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
-        today = timezone.localdate()
-        record_type = attrs.get('record_type', getattr(self.instance, 'record_type', None))
-        activity_date = attrs.get('activity_date', getattr(self.instance, 'activity_date', None))
 
-        # En creación, estos campos no vienen del frontend: se definen en perform_create().
-        # Para validar correctamente, se infieren a partir del rol autenticado.
-        if not self.instance:
-            if user and not record_type:
-                if user.role == 'PROFESSOR':
-                    record_type = Activity.RecordType.PROFESSOR_REQUEST
-                elif user.role in {'ADMIN', 'SUPERVISOR'}:
-                    record_type = Activity.RecordType.STUDENT_ENTRY
-            if not activity_date:
-                activity_date = today
-            if activity_date != today:
-                raise serializers.ValidationError({'activity_date': 'La fecha solo puede registrarse para el día actual.'})
+        if not user or not user.is_authenticated:
+            raise serializers.ValidationError(
+                'Debes iniciar sesión para registrar una actividad.'
+            )
 
-        if record_type == Activity.RecordType.STUDENT_ENTRY:
-            if not attrs.get('description', getattr(self.instance, 'description', '')):
-                raise serializers.ValidationError({'description': 'Debe capturar una descripción del ingreso al laboratorio.'})
-        if record_type == Activity.RecordType.PROFESSOR_REQUEST:
-            if not attrs.get('subject_name', getattr(self.instance, 'subject_name', '')):
-                raise serializers.ValidationError({'subject_name': 'Debe indicar el nombre de la materia.'})
-            if not attrs.get('nrc', getattr(self.instance, 'nrc', '')):
-                raise serializers.ValidationError({'nrc': 'Debe capturar el NRC.'})
-            if not attrs.get('class_time', getattr(self.instance, 'class_time', '')):
-                raise serializers.ValidationError({'class_time': 'Debe capturar la hora de la clase.'})
+        # Solo Administrador y Supervisor pueden registrar actividades.
+        if self.instance is None:
+            if user.role not in {'ADMIN', 'SUPERVISOR'}:
+                raise serializers.ValidationError(
+                    'Solo el administrador o supervisor puede registrar actividades.'
+                )
 
-        if user and user.role == 'PROFESSOR' and record_type != Activity.RecordType.PROFESSOR_REQUEST:
-            raise serializers.ValidationError({'record_type': 'El profesor solo puede registrar solicitudes de cambio o uso de salón.'})
-        if user and user.role in {'ADMIN', 'SUPERVISOR'} and record_type != Activity.RecordType.STUDENT_ENTRY:
-            raise serializers.ValidationError({'record_type': 'Este rol solo puede registrar ingresos de alumnos.'})
+        attendance = attrs.get(
+            'attendance',
+            getattr(self.instance, 'attendance', None)
+        )
+
+        lab = attrs.get(
+            'lab',
+            getattr(self.instance, 'lab', None)
+        )
+
+        activity_date = attrs.get(
+            'activity_date',
+            getattr(self.instance, 'activity_date', None)
+        )
+
+        activity_time = attrs.get(
+            'activity_time',
+            getattr(self.instance, 'activity_time', None)
+        )
+
+        duration = attrs.get(
+            'duration_minutes',
+            getattr(self.instance, 'duration_minutes', None)
+        )
+
+        if not lab:
+            raise serializers.ValidationError({
+                'lab': 'Debes seleccionar un laboratorio.'
+            })
+
+        # El Supervisor solamente puede registrar actividades
+        # en laboratorios que tiene asignados.
+        if user.role == 'SUPERVISOR':
+            if not lab.supervisors.filter(pk=user.pk).exists():
+                raise serializers.ValidationError({
+                    'lab': (
+                        'No puedes registrar actividades en un '
+                        'laboratorio que no tienes asignado.'
+                    )
+                })
+
+        if not activity_date or not activity_time or duration is None:
+            raise serializers.ValidationError(
+                'La fecha, hora de inicio y duración son obligatorias.'
+            )
+
+        if duration <= 0:
+            raise serializers.ValidationError({
+                'duration_minutes': 'La duración debe ser mayor que cero.'
+            })
+
+        # Validar días laborales: lunes a viernes.
+        if activity_date.weekday() >= 5:
+            raise serializers.ValidationError({
+                'activity_date': (
+                    'No se pueden registrar actividades '
+                    'durante los fines de semana.'
+                )
+            })
+
+        # Construir fecha y hora de inicio.
+        start_naive = datetime.combine(
+            activity_date,
+            activity_time
+        )
+
+        current_tz = timezone.get_current_timezone()
+
+        start_time = timezone.make_aware(
+            start_naive,
+            current_tz
+        )
+
+        end_time = start_time + timedelta(
+            minutes=duration
+        )
+
+        # Horario institucional: 07:00 a 19:00.
+        opening_time = timezone.make_aware(
+            datetime.combine(
+                activity_date,
+                datetime.strptime('07:00', '%H:%M').time()
+            ),
+            current_tz
+        )
+
+        closing_time = timezone.make_aware(
+            datetime.combine(
+                activity_date,
+                datetime.strptime('19:00', '%H:%M').time()
+            ),
+            current_tz
+        )
+
+        if start_time < opening_time:
+            raise serializers.ValidationError({
+                'activity_time': (
+                    'Las actividades no pueden comenzar antes de las 07:00.'
+                )
+            })
+
+        if end_time > closing_time:
+            raise serializers.ValidationError({
+                'duration_minutes': (
+                    'La actividad debe finalizar después de las 19:00.'
+                )
+            })
+
+        # Validar asistencia asociada, cuando exista.
+        if attendance:
+
+            if attendance.lab_id != lab.id:
+                raise serializers.ValidationError({
+                    'attendance': (
+                        'La asistencia seleccionada debe pertenecer '
+                        'al mismo laboratorio de la actividad.'
+                    )
+                })
+
+            if user.role == 'SUPERVISOR':
+                if not attendance.lab.supervisors.filter(
+                    pk=user.pk
+                ).exists():
+                    raise serializers.ValidationError({
+                        'attendance': (
+                            'No puedes relacionar una asistencia de '
+                            'un laboratorio que no tienes asignado.'
+                        )
+                    })
+
+            if attendance.status == Attendance.Status.CANCELLED:
+                raise serializers.ValidationError({
+                    'attendance': (
+                        'No puedes asociar una actividad a una '
+                        'asistencia cancelada.'
+                    )
+                })
+
+            if not attendance.entry_time:
+                raise serializers.ValidationError({
+                    'attendance': (
+                        'La asistencia seleccionada todavía no tiene '
+                        'una entrada registrada.'
+                    )
+                })
+
+            if start_time < attendance.entry_time:
+                raise serializers.ValidationError({
+                    'activity_time': (
+                        'La actividad no puede comenzar antes '
+                        'de la entrada registrada.'
+                    )
+                })
+
+            attendance_end = (
+                attendance.exit_time
+                or timezone.now()
+            )
+
+            if end_time > attendance_end:
+                raise serializers.ValidationError({
+                    'duration_minutes': (
+                        'La actividad debe finalizar dentro '
+                        'del intervalo de la asistencia.'
+                    )
+                })
+
         return attrs
